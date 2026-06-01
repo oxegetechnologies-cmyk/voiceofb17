@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Panel | Voice of B17</title>
+  <link rel="stylesheet" href="assets/portal.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/voice-b17-logo.png" alt="Voice of B17 Islamabad logo">
+      <div>
+        <h1>Admin Panel</h1>
+        <p>Manage residents, assign requests, update status and send email notifications</p>
+        <span>Voice of B17 Islamabad</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-actions">
+      <a class="button secondary" href="index.html">Home</a>
+      <a class="button secondary" href="resident.html">Resident Portal</a>
+      <button class="secondary" id="refreshBtn" type="button">Refresh Data</button>
+    </div>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Management Summary</h2>
+          <p>Separate admin view for society management.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="report-grid">
+          <div class="report-card"><span class="muted">Residents</span><strong id="statResidents">0</strong></div>
+          <div class="report-card"><span class="muted">Requests</span><strong id="statTickets">0</strong></div>
+          <div class="report-card"><span class="muted">Pending/Open</span><strong id="statOpen">0</strong></div>
+          <div class="report-card"><span class="muted">Completed</span><strong id="statDone">0</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <div style="height:16px"></div>
+
+    <div class="grid">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Registered Residents</h2>
+            <p>Name, CNIC, email and address records.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>CNIC</th>
+                  <th>Email</th>
+                  <th>Address</th>
+                  <th>Requests</th>
+                </tr>
+              </thead>
+              <tbody id="residentRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Request Assignment</h2>
+            <p>Assign request to team and email team/resident.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="ticket-list" id="adminTickets"></div>
+        </div>
+      </section>
+    </div>
+
+    <div style="height:16px"></div>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Team Processing Board</h2>
+          <p>Update request status as in process, pending or completed.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="columns">
+          <div class="lane">
+            <h3>Assigned <span id="assignedCount">0</span></h3>
+            <div class="lane-body" id="assignedLane"></div>
+          </div>
+          <div class="lane">
+            <h3>In Process <span id="processCount">0</span></h3>
+            <div class="lane-body" id="processLane"></div>
+          </div>
+          <div class="lane">
+            <h3>Pending <span id="pendingCount">0</span></h3>
+            <div class="lane-body" id="pendingLane"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const residentKey = "voiceB17Residents";
+    const ticketKey = "voiceB17SocietyTickets";
+    const teams = ["Electrical Team", "Plumbing Team", "Housekeeping Team", "Security Team", "Lift Team", "Civil Works"];
+    const teamEmails = {
+      "Electrical Team": "electrical@voiceofb17.com",
+      "Plumbing Team": "plumbing@voiceofb17.com",
+      "Housekeeping Team": "housekeeping@voiceofb17.com",
+      "Security Team": "security@voiceofb17.com",
+      "Lift Team": "lift@voiceofb17.com",
+      "Civil Works": "civilworks@voiceofb17.com"
+    };
+    let residents = [];
+    let tickets = [];
+
+    const $ = (selector) => document.querySelector(selector);
+
+    function load() {
+      residents = JSON.parse(localStorage.getItem(residentKey) || "[]");
+      tickets = JSON.parse(localStorage.getItem(ticketKey) || "[]");
+    }
+
+    function save() {
+      localStorage.setItem(residentKey, JSON.stringify(residents));
+      localStorage.setItem(ticketKey, JSON.stringify(tickets));
+    }
+
+    function findResident(id) {
+      return residents.find((resident) => resident.id === id);
+    }
+
+    function formatDate(value) {
+      if (!value) return "-";
+      return new Intl.DateTimeFormat("en", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+    }
+
+    function mailto(to, subject, body) {
+      return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+
+    function statusClass(status) {
+      return String(status).toLowerCase().replaceAll(" ", "-").replace("in-process", "process");
+    }
+
+    function teamEmailBody(ticket, resident) {
+      return `New request assigned by Voice of B17 Islamabad.\n\nTicket: ${ticket.id}\nResident: ${resident?.name || "-"}\nCNIC: ${resident?.cnic || "-"}\nEmail: ${resident?.email || "-"}\nAddress: ${resident?.block || "-"}, ${resident?.address || "-"}\nIssue: ${ticket.category}\nPriority: ${ticket.priority}\nDetails: ${ticket.details}\n\nPlease process this request and update status.`;
+    }
+
+    function residentEmailBody(ticket, resident) {
+      return `Dear ${resident?.name || "Resident"},\n\nYour Voice of B17 request has been updated.\n\nTicket: ${ticket.id}\nIssue: ${ticket.category}\nStatus: ${ticket.status}\nTeam: ${ticket.team || "Not assigned"}\nRemarks: ${ticket.remarks || "-"}\n\nVoice of B17 Islamabad`;
+    }
+
+    function requestCard(ticket, mode) {
+      const resident = findResident(ticket.residentId) || {};
+      let actions = "";
+
+      if (mode === "assign") {
+        if (ticket.status === "Submitted") {
+          actions = `
+            <div class="mini-form">
+              <select id="assign-${ticket.id}">
+                ${teams.map((team) => `<option>${team}</option>`).join("")}
+              </select>
+              <button type="button" onclick="assignTicket('${ticket.id}')">Assign Team</button>
+            </div>
+          `;
+        } else {
+          actions = `
+            <a class="button" href="${mailto(teamEmails[ticket.team], `Assigned Request ${ticket.id}`, teamEmailBody(ticket, resident))}">Email Team</a>
+            <a class="button secondary" href="${mailto(resident.email, `Ticket ${ticket.id} Update`, residentEmailBody(ticket, resident))}">Email Resident</a>
+          `;
+        }
+      }
+
+      if (mode === "team") {
+        actions = `
+          <div class="mini-form">
+            <textarea id="remarks-${ticket.id}" placeholder="Work update / completion remarks">${ticket.remarks || ""}</textarea>
+            <div class="actions">
+              ${ticket.status === "Assigned" ? `<button type="button" onclick="updateTicket('${ticket.id}', 'In Process')">Start Work</button>` : ""}
+              <button type="button" class="gold" onclick="updateTicket('${ticket.id}', 'Pending')">Keep Pending</button>
+              <button type="button" onclick="updateTicket('${ticket.id}', 'Completed')">Mark Completed</button>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <article class="ticket-card">
+          <div class="ticket-top">
+            <div>
+              <h3>${ticket.id} - ${ticket.category}</h3>
+              <div class="muted">${resident.name || "Resident"} | ${resident.email || "-"} | ${resident.block || "-"}, ${resident.address || "-"}</div>
+            </div>
+            <div class="badge-row">
+              <span class="badge ${statusClass(ticket.status)}">${ticket.status}</span>
+              <span class="badge">${ticket.priority}</span>
+            </div>
+          </div>
+          <div>${ticket.details}</div>
+          <div class="muted">Team: ${ticket.team || "Not assigned yet"}</div>
+          <div class="muted">Remarks: ${ticket.remarks || "-"}</div>
+          <div class="muted">Created: ${formatDate(ticket.createdAt)} | Updated: ${formatDate(ticket.updatedAt)}</div>
+          <div class="actions">${actions}</div>
+        </article>
+      `;
+    }
+
+    function renderStats() {
+      const completed = tickets.filter((ticket) => ticket.status === "Completed").length;
+      $("#statResidents").textContent = residents.length;
+      $("#statTickets").textContent = tickets.length;
+      $("#statOpen").textContent = tickets.length - completed;
+      $("#statDone").textContent = completed;
+    }
+
+    function renderResidents() {
+      $("#residentRows").innerHTML = residents.length ? residents.map((resident) => {
+        const count = tickets.filter((ticket) => ticket.residentId === resident.id).length;
+        return `
+          <tr>
+            <td>${resident.name}<br><span class="muted">${resident.id}</span></td>
+            <td>${resident.cnic}</td>
+            <td><a href="mailto:${resident.email}">${resident.email}</a></td>
+            <td>${resident.block}<br><span class="muted">${resident.address}</span></td>
+            <td>${count}</td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="5" class="empty">No residents registered yet.</td></tr>`;
+    }
+
+    function renderTickets() {
+      const sorted = [...tickets].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      $("#adminTickets").innerHTML = sorted.length ? sorted.map((ticket) => requestCard(ticket, "assign")).join("") : `<div class="empty">No requests received yet.</div>`;
+
+      const assigned = tickets.filter((ticket) => ticket.status === "Assigned");
+      const inProcess = tickets.filter((ticket) => ticket.status === "In Process");
+      const pending = tickets.filter((ticket) => ticket.status === "Pending");
+      $("#assignedCount").textContent = assigned.length;
+      $("#processCount").textContent = inProcess.length;
+      $("#pendingCount").textContent = pending.length;
+      $("#assignedLane").innerHTML = assigned.length ? assigned.map((ticket) => requestCard(ticket, "team")).join("") : `<div class="empty">No assigned requests.</div>`;
+      $("#processLane").innerHTML = inProcess.length ? inProcess.map((ticket) => requestCard(ticket, "team")).join("") : `<div class="empty">No requests in process.</div>`;
+      $("#pendingLane").innerHTML = pending.length ? pending.map((ticket) => requestCard(ticket, "team")).join("") : `<div class="empty">No pending requests.</div>`;
+    }
+
+    function render() {
+      load();
+      renderStats();
+      renderResidents();
+      renderTickets();
+    }
+
+    window.assignTicket = function assignTicket(id) {
+      const ticket = tickets.find((item) => item.id === id);
+      if (!ticket) return;
+      ticket.team = $(`#assign-${id}`).value;
+      ticket.status = "Assigned";
+      ticket.remarks = "Request assigned to team. Work will start soon.";
+      ticket.updatedAt = new Date().toISOString();
+      save();
+      render();
+    };
+
+    window.updateTicket = function updateTicket(id, status) {
+      const ticket = tickets.find((item) => item.id === id);
+      if (!ticket) return;
+      const remarksBox = $(`#remarks-${id}`);
+      ticket.status = status;
+      ticket.remarks = remarksBox?.value.trim() || (status === "Completed" ? "Work completed." : "Team update recorded.");
+      ticket.updatedAt = new Date().toISOString();
+      save();
+      render();
+    };
+
+    $("#refreshBtn").addEventListener("click", render);
+    render();
+  </script>
+</body>
+</html>

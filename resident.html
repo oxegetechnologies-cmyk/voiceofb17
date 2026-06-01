@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Resident Portal | Voice of B17</title>
+  <link rel="stylesheet" href="assets/portal.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/voice-b17-logo.png" alt="Voice of B17 Islamabad logo">
+      <div>
+        <h1>Resident Portal</h1>
+        <p>Register, login by CNIC, submit society issues and track ticket status</p>
+        <span>Voice of B17 Islamabad</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-actions">
+      <a class="button secondary" href="index.html">Home</a>
+      <a class="button secondary" href="admin.html">Admin Panel</a>
+    </div>
+
+    <div class="grid">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Resident Registration / Login</h2>
+            <p>CNIC creates and opens the resident portal.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="residentForm" class="form-grid">
+            <label>Resident Name
+              <input name="name" placeholder="e.g. Ahmed Khan" required>
+            </label>
+            <label>CNIC / ID Card
+              <input name="cnic" placeholder="e.g. 35202-1234567-1" required>
+            </label>
+            <label>Email Address
+              <input name="email" type="email" placeholder="resident@example.com" required>
+            </label>
+            <label>Phone Number
+              <input name="phone" placeholder="0300-1234567">
+            </label>
+            <label>Sector / Block
+              <select name="block" required>
+                <option value="">Select block</option>
+                <option>Block A</option>
+                <option>Block B</option>
+                <option>Block C</option>
+                <option>Block D</option>
+                <option>Multi Gardens</option>
+                <option>Faisal Marg</option>
+              </select>
+            </label>
+            <label>House / Street / Plot
+              <input name="address" placeholder="e.g. House 18, Street 14" required>
+            </label>
+            <div class="full actions">
+              <button type="submit">Register / Open Portal</button>
+              <button type="button" class="secondary" id="loginOnly">Login by CNIC</button>
+              <button type="button" class="secondary" id="loadDemo">Load Demo Data</button>
+            </div>
+          </form>
+          <div class="notice" id="notice"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>My Request Portal</h2>
+            <p>Submit issue and receive a ticket number.</p>
+          </div>
+          <button type="button" class="secondary" id="logoutResident">Logout</button>
+        </div>
+        <div class="panel-body" id="portalArea"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const residentKey = "voiceB17Residents";
+    const ticketKey = "voiceB17SocietyTickets";
+    const sessionKey = "voiceB17CurrentResident";
+    const adminEmail = "admin@voiceofb17.com";
+    let residents = JSON.parse(localStorage.getItem(residentKey) || "[]");
+    let tickets = JSON.parse(localStorage.getItem(ticketKey) || "[]");
+    let currentResidentId = localStorage.getItem(sessionKey) || "";
+
+    const $ = (selector) => document.querySelector(selector);
+
+    function save() {
+      localStorage.setItem(residentKey, JSON.stringify(residents));
+      localStorage.setItem(ticketKey, JSON.stringify(tickets));
+      localStorage.setItem(sessionKey, currentResidentId || "");
+    }
+
+    function normalizeCnic(cnic) {
+      return String(cnic || "").replace(/[^\d]/g, "");
+    }
+
+    function findResident(id) {
+      return residents.find((resident) => resident.id === id);
+    }
+
+    function findByCnic(cnic) {
+      const normalized = normalizeCnic(cnic);
+      return residents.find((resident) => normalizeCnic(resident.cnic) === normalized);
+    }
+
+    function initials(name) {
+      return String(name || "R").split(" ").map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+    }
+
+    function makeResidentId() {
+      return `RES-${String(residents.length + 1).padStart(4, "0")}`;
+    }
+
+    function makeTicketId() {
+      const stamp = new Date().toISOString().slice(2, 10).replaceAll("-", "");
+      return `B17-${stamp}-${String(tickets.length + 1).padStart(4, "0")}`;
+    }
+
+    function formatDate(value) {
+      if (!value) return "-";
+      return new Intl.DateTimeFormat("en", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+    }
+
+    function mailto(to, subject, body) {
+      return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+
+    function statusClass(status) {
+      return String(status).toLowerCase().replaceAll(" ", "-").replace("in-process", "process");
+    }
+
+    function ticketEmail(ticket, resident) {
+      return `Dear ${resident.name},\n\nYour request has been received by Voice of B17 Islamabad.\n\nTicket: ${ticket.id}\nIssue: ${ticket.category}\nStatus: ${ticket.status}\nDetails: ${ticket.details}\n\nSociety team will review and process your request.\n\nVoice of B17 Islamabad`;
+    }
+
+    function requestCard(ticket) {
+      const resident = findResident(ticket.residentId) || {};
+      return `
+        <article class="ticket-card">
+          <div class="ticket-top">
+            <div>
+              <h3>${ticket.id} - ${ticket.category}</h3>
+              <div class="muted">Created: ${formatDate(ticket.createdAt)} | Updated: ${formatDate(ticket.updatedAt)}</div>
+            </div>
+            <div class="badge-row">
+              <span class="badge ${statusClass(ticket.status)}">${ticket.status}</span>
+              <span class="badge">${ticket.priority}</span>
+            </div>
+          </div>
+          <div>${ticket.details}</div>
+          <div class="muted">Team: ${ticket.team || "Not assigned yet"}</div>
+          <div class="muted">Remarks: ${ticket.remarks || "-"}</div>
+          <div class="actions">
+            <a class="button secondary" href="${mailto(resident.email, `Ticket ${ticket.id} Status`, ticketEmail(ticket, resident))}">Email Copy</a>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderPortal() {
+      const resident = findResident(currentResidentId);
+      if (!resident) {
+        $("#portalArea").innerHTML = `<div class="empty">Register or login with CNIC to open your resident portal.</div>`;
+        save();
+        return;
+      }
+
+      const ownTickets = tickets.filter((ticket) => ticket.residentId === resident.id);
+      $("#portalArea").innerHTML = `
+        <div class="profile">
+          <div class="avatar">${initials(resident.name)}</div>
+          <div>
+            <h3>${resident.name}</h3>
+            <div class="muted">Resident ID: ${resident.id} | CNIC: ${resident.cnic}</div>
+            <div class="muted">${resident.email} | ${resident.block} | ${resident.address}</div>
+          </div>
+        </div>
+        <form id="requestForm" class="form-grid">
+          <label>Issue Category
+            <select name="category" required>
+              <option value="">Select issue</option>
+              <option>Electrical</option>
+              <option>Plumbing</option>
+              <option>Housekeeping</option>
+              <option>Security</option>
+              <option>Road / Street Light</option>
+              <option>Water Supply</option>
+              <option>Lift</option>
+              <option>Parking</option>
+              <option>Other</option>
+            </select>
+          </label>
+          <label>Priority
+            <select name="priority">
+              <option>Normal</option>
+              <option>High</option>
+              <option>Urgent</option>
+            </select>
+          </label>
+          <label class="full">Issue Details
+            <textarea name="details" placeholder="Write issue, location and details" required></textarea>
+          </label>
+          <div class="full actions">
+            <button type="submit">Send Request</button>
+          </div>
+        </form>
+        <div style="height:14px"></div>
+        <h3>My Requests</h3>
+        <div class="ticket-list">${ownTickets.length ? ownTickets.map(requestCard).join("") : `<div class="empty">No requests submitted yet.</div>`}</div>
+      `;
+      $("#requestForm").addEventListener("submit", submitRequest);
+      save();
+    }
+
+    function showNotice(html) {
+      $("#notice").classList.add("show");
+      $("#notice").innerHTML = html;
+    }
+
+    function submitRequest(event) {
+      event.preventDefault();
+      const resident = findResident(currentResidentId);
+      if (!resident) return;
+      const data = new FormData(event.currentTarget);
+      const ticket = {
+        id: makeTicketId(),
+        residentId: resident.id,
+        category: data.get("category"),
+        priority: data.get("priority"),
+        details: data.get("details").trim(),
+        status: "Submitted",
+        team: "",
+        remarks: "Request received. Admin will assign team shortly.",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      tickets.unshift(ticket);
+      const adminBody = `New request received.\n\nTicket: ${ticket.id}\nResident: ${resident.name}\nCNIC: ${resident.cnic}\nEmail: ${resident.email}\nAddress: ${resident.block}, ${resident.address}\nIssue: ${ticket.category}\nPriority: ${ticket.priority}\nDetails: ${ticket.details}`;
+      showNotice(`<strong>${ticket.id}</strong> request received. <a href="${mailto(adminEmail, `New Request ${ticket.id}`, adminBody)}">Email admin</a> | <a href="${mailto(resident.email, `Request Received ${ticket.id}`, ticketEmail(ticket, resident))}">Email resident copy</a>`);
+      renderPortal();
+    }
+
+    $("#residentForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      let resident = findByCnic(data.get("cnic"));
+      if (!resident) {
+        resident = {
+          id: makeResidentId(),
+          name: data.get("name").trim(),
+          cnic: data.get("cnic").trim(),
+          email: data.get("email").trim(),
+          phone: data.get("phone").trim(),
+          block: data.get("block"),
+          address: data.get("address").trim(),
+          createdAt: new Date().toISOString()
+        };
+        residents.unshift(resident);
+      } else {
+        resident.name = data.get("name").trim() || resident.name;
+        resident.email = data.get("email").trim() || resident.email;
+        resident.phone = data.get("phone").trim() || resident.phone;
+        resident.block = data.get("block") || resident.block;
+        resident.address = data.get("address").trim() || resident.address;
+      }
+      currentResidentId = resident.id;
+      showNotice(`${resident.name} portal opened. Resident ID: <strong>${resident.id}</strong>`);
+      renderPortal();
+    });
+
+    $("#loginOnly").addEventListener("click", () => {
+      const resident = findByCnic($("#residentForm [name='cnic']").value);
+      if (!resident) {
+        showNotice("No resident found with this CNIC. Please complete registration first.");
+        return;
+      }
+      currentResidentId = resident.id;
+      showNotice(`${resident.name} portal opened.`);
+      renderPortal();
+    });
+
+    $("#logoutResident").addEventListener("click", () => {
+      currentResidentId = "";
+      $("#notice").classList.remove("show");
+      renderPortal();
+    });
+
+    $("#loadDemo").addEventListener("click", () => {
+      const now = Date.now();
+      residents = [
+        { id: "RES-0001", name: "Ali Raza", cnic: "35202-1234567-1", email: "ali@example.com", phone: "0300-1234567", block: "Block B", address: "House 18, Street 14", createdAt: new Date(now - 5 * 24 * 36e5).toISOString() },
+        { id: "RES-0002", name: "Sara Malik", cnic: "61101-7654321-2", email: "sara@example.com", phone: "0321-1111111", block: "Multi Gardens", address: "Plot 42, Street 9", createdAt: new Date(now - 3 * 24 * 36e5).toISOString() }
+      ];
+      tickets = [
+        { id: "B17-260601-0001", residentId: "RES-0001", category: "Water Supply", priority: "High", details: "Water pressure is very low since morning.", status: "Submitted", team: "", remarks: "Request received. Admin will assign team shortly.", createdAt: new Date(now - 2 * 36e5).toISOString(), updatedAt: new Date(now - 2 * 36e5).toISOString() },
+        { id: "B17-260601-0002", residentId: "RES-0002", category: "Electrical", priority: "Urgent", details: "Street light outside house is not working.", status: "In Process", team: "Electrical Team", remarks: "Team is checking wiring.", createdAt: new Date(now - 12 * 36e5).toISOString(), updatedAt: new Date(now - 3 * 36e5).toISOString() }
+      ];
+      currentResidentId = "RES-0001";
+      showNotice("Demo data loaded.");
+      renderPortal();
+    });
+
+    renderPortal();
+  </script>
+</body>
+</html>
